@@ -6,6 +6,7 @@ from app.db.deps import get_db
 from app.db.init_db import init_db
 from app.models.chat import ChatSession, ChatMessage
 from app.schemas.chat import MessageCreate
+from app.llm.factory import get_llm_client
 
 MAX_TURNS = 10
 
@@ -97,7 +98,10 @@ def send_message(session_id: str, payload: MessageCreate, db: Session = Depends(
         return {
             "session_id": session_id,
             "turn_count": s.turn_count,
-            "assistant_message": "You have reached the maximum of 10 questions for this session. Please upload a new leaflet to start a new session.",
+            "assistant_message": (
+                "You have reached the maximum of 10 questions for this session. "
+                "Please upload a new leaflet to start a new session."
+            ),
             "note": "Educational only — not medical advice.",
         }
 
@@ -109,16 +113,49 @@ def send_message(session_id: str, payload: MessageCreate, db: Session = Depends(
     db.add(ChatMessage(session_id=session_id, role="user", content=user_text))
     db.commit()
 
-    # 2) Placeholder assistant reply (we replace with RAG later)
-    assistant_text = (
-        "I’m ready for RAG in the next steps. For now, I stored your message successfully.\n\n"
-        "Educational only — not medical advice."
+    # 2) Build a simple prompt using recent chat context (last 6 messages)
+    recent = (
+        db.query(ChatMessage)
+        .filter(ChatMessage.session_id == session_id)
+        .order_by(ChatMessage.created_at.desc())
+        .limit(6)
+        .all()
+    )
+    recent = list(reversed(recent))
+
+    conversation = "\n".join([f"{m.role.upper()}: {m.content}" for m in recent])
+
+    system_rules = (
+        "You are an educational assistant for medication leaflet Q&A.\n"
+        "Rules:\n"
+        "- If info is not in provided sources, say: \"I couldn’t find that in the provided sources.\"\n"
+        "- Do NOT give medical advice.\n"
+        "- Keep answers clear and short.\n"
+        "- Always end with: \"Educational only — not medical advice.\"\n"
+        "\n"
+        "NOTE: Retrieval/citations will be added in the next steps.\n"
     )
 
-    # 3) Save assistant message
+    prompt = f"{system_rules}\nConversation so far:\n{conversation}\n\nASSISTANT:"
+
+    # 3) Generate assistant text via selected LLM, fallback safely if it fails
+    try:
+        llm = get_llm_client()
+        assistant_text = llm.generate(prompt)
+    except Exception:
+        assistant_text = (
+            "LLM is not available right now (Ollama not running or config issue). "
+            "Your message was saved successfully.\n\nEducational only — not medical advice."
+        )
+
+    # Ensure disclaimer is always present
+    if "Educational only — not medical advice." not in assistant_text:
+        assistant_text = assistant_text.rstrip() + "\n\nEducational only — not medical advice."
+
+    # 4) Save assistant message
     db.add(ChatMessage(session_id=session_id, role="assistant", content=assistant_text))
 
-    # 4) Increment turn_count (one Q/A cycle)
+    # 5) Increment turn_count (one Q/A cycle)
     s.turn_count += 1
 
     db.commit()

@@ -18,9 +18,9 @@ class Settings(BaseSettings):
 
     # LLM routing
     llm_provider: str = "ollama"  # ollama | huggingface
-
     # Ollama
     ollama_model: str = "llama3.1"
+    ollama_base_url: str = "http://localhost:11434"
 
     # Hugging Face
     hf_model_id: str = ""
