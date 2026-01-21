@@ -1,0 +1,7 @@
+fastapi
+uvicorn[standard]
+pydantic-settings
+sqlalchemy
+psycopg[binary]
+llama-index
+llama-index-llms-ollama
