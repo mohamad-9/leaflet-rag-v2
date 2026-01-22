@@ -46,7 +46,7 @@ class Settings(BaseSettings): # type: ignore[misc]
     rag_top_k: int = 4 # number of top relevant documents to retrieve
 
     # RAG INN-specific settings
-    rag_min_score: float = 0.5 # Minimum similarity score to consider a document relevant
+    rag_min_score: float = 0.55 # Minimum similarity score to consider a document relevant
     inn_pdf_path: str = "data/inn/INN_scientific_names_reference_v1.pdf" # Path to the INN PDF file
     inn_index_dir: str = "storage/inn"# Directory to store the INN vector index
     ollama_embed_model: str = "nomic-embed-text"# Ollama embedding model name

@@ -56,7 +56,7 @@ def inn_query(payload: INNQueryRequest):
     """
     result = query_inn(payload.question)
 
-    # If retrieval found nothing, return not-found
+    # Not found
     if not result.citations:
         return {
             "answer": "I couldn’t find that in the provided sources.",
@@ -64,33 +64,7 @@ def inn_query(payload: INNQueryRequest):
             "note": "Educational only — not medical advice.",
         }
 
-    # Build an evidence-only prompt
-    citations_block = "\n".join(
-        [f"- chunk_id={c.chunk_id}, page={c.page}, score={c.score}" for c in result.citations]
-    )
-
-    prompt = (
-        "You are an educational assistant.\n"
-        "You MUST answer using ONLY the EVIDENCE below.\n"
-        "If the evidence does not contain the answer, say exactly:\n"
-        "\"I couldn’t find that in the provided sources.\"\n"
-        "Always end with: \"Educational only — not medical advice.\"\n\n"
-        "EVIDENCE:\n"
-        f"{result.answer}\n\n"
-        "CITATIONS (for reference):\n"
-        f"{citations_block}\n\n"
-        "QUESTION:\n"
-        f"{payload.question}\n\n"
-        "ASSISTANT:"
-    )
-
-    # Use your existing provider switch (Ollama now)
-    try:
-        llm = get_llm_client()
-        answer = llm.generate(prompt)
-    except Exception:
-        answer = "I couldn’t find that in the provided sources.\n\nEducational only — not medical advice."
-
+    answer = result.answer.strip()
     if "Educational only — not medical advice." not in answer:
         answer = answer.rstrip() + "\n\nEducational only — not medical advice."
 
