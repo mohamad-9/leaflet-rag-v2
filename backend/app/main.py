@@ -1,6 +1,11 @@
 from fastapi import FastAPI, Depends
 from sqlalchemy.orm import Session
 
+
+from app.rag.inn_index import build_inn_index, query_inn
+from app.schemas.inn import INNBuildRequest, INNQueryRequest
+
+
 from app.core.config import settings
 from app.db.deps import get_db
 from app.db.init_db import init_db
@@ -34,6 +39,67 @@ def read_config():
         "rag_top_k": settings.rag_top_k,
         "database_url_hint": settings.database_url.split("@")[-1],
     }
+
+@app.post("/inn/build")
+def inn_build(payload: INNBuildRequest):
+    msg = build_inn_index(force_rebuild=payload.force_rebuild)
+    return {"status": "ok", "message": msg}
+
+
+@app.post("/inn/query")
+def inn_query(payload: INNQueryRequest):
+    """
+    INN Dictionary RAG:
+    - Retrieve evidence from the INN index
+    - Use LLM to answer using ONLY that evidence
+    - Return citations
+    """
+    result = query_inn(payload.question)
+
+    # If retrieval found nothing, return not-found
+    if not result.citations:
+        return {
+            "answer": "I couldn’t find that in the provided sources.",
+            "citations": [],
+            "note": "Educational only — not medical advice.",
+        }
+
+    # Build an evidence-only prompt
+    citations_block = "\n".join(
+        [f"- chunk_id={c.chunk_id}, page={c.page}, score={c.score}" for c in result.citations]
+    )
+
+    prompt = (
+        "You are an educational assistant.\n"
+        "You MUST answer using ONLY the EVIDENCE below.\n"
+        "If the evidence does not contain the answer, say exactly:\n"
+        "\"I couldn’t find that in the provided sources.\"\n"
+        "Always end with: \"Educational only — not medical advice.\"\n\n"
+        "EVIDENCE:\n"
+        f"{result.answer}\n\n"
+        "CITATIONS (for reference):\n"
+        f"{citations_block}\n\n"
+        "QUESTION:\n"
+        f"{payload.question}\n\n"
+        "ASSISTANT:"
+    )
+
+    # Use your existing provider switch (Ollama now)
+    try:
+        llm = get_llm_client()
+        answer = llm.generate(prompt)
+    except Exception:
+        answer = "I couldn’t find that in the provided sources.\n\nEducational only — not medical advice."
+
+    if "Educational only — not medical advice." not in answer:
+        answer = answer.rstrip() + "\n\nEducational only — not medical advice."
+
+    return {
+        "answer": answer,
+        "citations": [c.__dict__ for c in result.citations],
+        "note": "Educational only — not medical advice.",
+    }
+
 
 
 @app.post("/sessions")
